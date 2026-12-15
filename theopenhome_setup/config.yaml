@@ -1,5 +1,5 @@
 name: THEopenHome Setup
-version: "0.2.0"
+version: "0.3.0"
 slug: theopenhome_setup
 description: Adds the THEopenHome folder structure and packages to your configuration without touching your own files.
 url: https://github.com/Hemportalen/THEopenHome/tree/main/Home%20Assistant

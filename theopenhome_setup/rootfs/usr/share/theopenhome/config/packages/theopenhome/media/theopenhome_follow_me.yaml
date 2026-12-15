@@ -1,4 +1,4 @@
-# THEopenHome – Follow me (Följ efter mig)
+# THEopenHome – Follow me (Music Assistant)
 #
 # Music follows presence from room to room. No one is identified or tracked:
 # the system only knows that a room has someone in it (mmWave), never who.
@@ -14,12 +14,17 @@
 # Rules (see docs/follow-me.md):
 # - Only the music Follow me was turned on for moves. Music in other rooms is never
 #   moved, paused or replaced.
-# - When the room with the music empties and exactly one other room has had presence
-#   for at least 2 s (and at most 60 s), the music moves there.
-# - A room with its own music (playing, or paused in the last 30 min) keeps it: the
-#   incoming music is paused, keeps its position, and moves on to the next free room.
-# - Several rooms at once: nothing moves. No room at all: pause after 2 min,
-#   stop following after 30 min.
+# - When a room with the music empties and other rooms have had presence for 2–60 s,
+#   the music follows to all of them that are free, playing in sync. The room that
+#   was left stops.
+# - A room with its own music (playing, or paused in the last 30 min) keeps it.
+#   If every listener went to such rooms, the music pauses, keeps its position and
+#   moves on to the next free room.
+# - A room that empties while other rooms still listen stops after 2 min.
+#   No room at all: pause after 2 min, stop following after 30 min.
+#
+# Each follow is stored as {player: <leader speaker>, rooms: [{area, speaker}]}.
+# A room with speaker '' has a listener but its own music (waiting).
 
 template:
   # Areas that have presence right now.
@@ -44,7 +49,7 @@ template:
             {%- endfor -%}
             {{ ns.areas | unique | sort | list }}
 
-  # Which music is following, and where its listener is. Survives restarts.
+  # Which music is following, and where its listeners are. Survives restarts.
   - triggers:
       - trigger: event
         event_type: theopenhome_follow_me_update
@@ -72,13 +77,16 @@ script:
     sequence:
       - variables:
           follows: "{{ state_attr('sensor.theopenhome_follow_me', 'follows') or [] }}"
-          following: "{{ follows | selectattr('player', 'eq', player) | list | count > 0 }}"
           new_follows: >
-            {% if following %}
-              {{ follows | rejectattr('player', 'eq', player) | list }}
-            {% else %}
-              {{ follows + [{'player': player, 'area': area_id(player)}] }}
-            {% endif %}
+            {%- set ns = namespace(out=[], found=false) -%}
+            {%- for e in follows -%}
+              {%- set speakers = ((e.rooms if e.rooms is defined else []) | map(attribute='speaker') | list) + [e.player] -%}
+              {%- if player in speakers -%}{%- set ns.found = true -%}{%- else -%}{%- set ns.out = ns.out + [e] -%}{%- endif -%}
+            {%- endfor -%}
+            {%- if not ns.found -%}
+              {%- set ns.out = ns.out + [{'player': player, 'rooms': [{'area': area_id(player), 'speaker': player}]}] -%}
+            {%- endif -%}
+            {{ ns.out }}
       - event: theopenhome_follow_me_update
         event_data:
           follows: "{{ new_follows }}"
@@ -86,7 +94,7 @@ script:
 automation:
   - id: theopenhome_follow_me
     alias: "THEopenHome – Följ efter mig"
-    description: Moves following music to the next room with presence. No one is tracked.
+    description: Moves following music to the rooms that get presence. No one is tracked.
     mode: queued
     max: 5
     triggers:
@@ -101,11 +109,11 @@ automation:
       - condition: template
         value_template: "{{ (state_attr('sensor.theopenhome_follow_me', 'follows') or []) | count > 0 }}"
     variables:
-      settle: 2          # seconds a new room must have had presence before music moves
+      settle: 2          # seconds a new room must have had presence before music follows
+      window: 60         # music only follows this soon after a room emptied
+      pause_after: 120   # a room left empty this long stops; with no listeners at all, pause
+      end_after: 1800    # stop following after this long with no listeners
       own_music: 1800    # a room paused less than this long ago still has its own music
-      window: 60         # a move only happens this soon after the old room emptied
-      pause_after: 120   # pause when no one is found for this long
-      end_after: 1800    # stop following after this long
     actions:
       # Give a new room a moment, so that walking past does not move the music.
       - if: "{{ trigger.id == 'presence' }}"
@@ -126,53 +134,93 @@ automation:
               {{ integration_entities('music_assistant') | select('match', 'media_player\\.')
                  | select('in', area_entities(area)) | list | first | default('') }}
             {%- endmacro -%}
+            {%- macro own(sp) -%}
+              {%- set lc = states.media_player | selectattr('entity_id', 'eq', sp) | map(attribute='last_changed') | first | default(none) -%}
+              {{ 'yes' if states(sp) in ['playing', 'buffering']
+                 or (is_state(sp, 'paused') and lc is not none and (now() - lc).total_seconds() < own_music) else 'no' }}
+            {%- endmacro -%}
             {%- set occupied = state_attr('sensor.theopenhome_occupied_areas', 'areas') or [] -%}
             {%- set follows = state_attr('sensor.theopenhome_follow_me', 'follows') or [] -%}
+            {#- Areas and speakers already used by any follow. -#}
+            {%- set u = namespace(areas=[], speakers=[]) -%}
+            {%- for e in follows -%}
+              {%- set rs = e.rooms if e.rooms is defined else [{'area': e.area, 'speaker': e.player}] -%}
+              {%- set u.areas = u.areas + (rs | map(attribute='area') | list) -%}
+              {%- set u.speakers = u.speakers + (rs | map(attribute='speaker') | list) + [e.player] -%}
+            {%- endfor -%}
             {%- set ns = namespace(actions=[], follows=[], changed=false) -%}
             {%- for e in follows -%}
               {%- set p = e.player -%}
-              {%- set a = e.area -%}
+              {%- set rooms = e.rooms if e.rooms is defined else [{'area': e.area, 'speaker': e.player}] -%}
               {%- set playing = is_state(p, 'playing') -%}
-              {%- if a in occupied -%}
-                {%- set ns.follows = ns.follows + [e] -%}
-              {%- else -%}
-                {%- set empty_for = age(a, 'off') | float -%}
-                {%- set c = namespace(list=[]) -%}
-                {%- for x in occupied if x != a -%}
-                  {%- set ax = age(x, 'on') | float -%}
-                  {%- if settle - 1 <= ax <= window -%}{%- set c.list = c.list + [x] -%}{%- endif -%}
-                {%- endfor -%}
-                {%- if empty_for >= 999999 -%}
-                  {#- The area has no presence sensor: nothing to follow from. -#}
-                  {%- set ns.follows = ns.follows + [e] -%}
-                {%- elif empty_for <= window + settle and c.list | count == 1 -%}
-                  {%- set t = c.list[0] -%}
-                  {%- set tp = speaker(t) -%}
-                  {%- set taken = follows | selectattr('player', 'eq', tp) | list | count > 0 -%}
-                  {#- Other rooms keep their own music: never move into a room that is playing,
-                      or that paused its own music recently, or that another follow is using. -#}
-                  {%- set own = tp and (states(tp) in ['playing', 'buffering']
-                      or (is_state(tp, 'paused') and (now() - (states.media_player | selectattr('entity_id', 'eq', tp) | map(attribute='last_changed') | first)).total_seconds() < own_music)) -%}
-                  {%- if tp and tp != p and (own or taken) -%}
-                    {%- if playing -%}{%- set ns.actions = ns.actions + [{'do': 'pause', 'player': p}] -%}{%- endif -%}
-                    {%- set ns.follows = ns.follows + [{'player': p, 'area': t}] -%}
-                  {%- elif tp and tp != p -%}
-                    {%- set ns.actions = ns.actions + [{'do': 'move', 'player': p, 'to': tp}] -%}
-                    {%- set ns.follows = ns.follows + [{'player': tp, 'area': t}] -%}
-                  {%- else -%}
-                    {%- if not tp and playing -%}{%- set ns.actions = ns.actions + [{'do': 'pause', 'player': p}] -%}{%- endif -%}
-                    {%- set ns.follows = ns.follows + [{'player': p, 'area': t}] -%}
-                  {%- endif -%}
-                  {%- set ns.changed = true -%}
-                {%- elif empty_for > end_after -%}
-                  {%- if playing -%}{%- set ns.actions = ns.actions + [{'do': 'pause', 'player': p}] -%}{%- endif -%}
-                  {%- set ns.changed = true -%}
+              {#- Split rooms into those with listeners and those left empty. -#}
+              {%- set r = namespace(stay=[], gone=[], recent=false, old=[], empty_min=999999) -%}
+              {%- for rm in rooms -%}
+                {%- set off = age(rm.area, 'off') | float -%}
+                {%- if rm.area in occupied or off >= 999999 -%}
+                  {%- set r.stay = r.stay + [rm] -%}
                 {%- else -%}
-                  {%- if empty_for > pause_after and playing -%}
-                    {%- set ns.actions = ns.actions + [{'do': 'pause', 'player': p}] -%}
-                  {%- endif -%}
-                  {%- set ns.follows = ns.follows + [e] -%}
+                  {%- set r.gone = r.gone + [rm] -%}
+                  {%- if off <= window + settle -%}{%- set r.recent = true -%}{%- endif -%}
+                  {%- if off > pause_after -%}{%- set r.old = r.old + [rm] -%}{%- endif -%}
+                  {%- if off < r.empty_min -%}{%- set r.empty_min = off -%}{%- endif -%}
                 {%- endif -%}
+              {%- endfor -%}
+              {#- Rooms that just got presence and are not used by any follow. -#}
+              {%- set c = namespace(free=[], busy=[]) -%}
+              {%- if r.gone | count > 0 and r.recent -%}
+                {%- for x in occupied if x not in u.areas -%}
+                  {%- set ax = age(x, 'on') | float -%}
+                  {%- if settle - 1 <= ax <= window -%}
+                    {%- set sp = speaker(x) | trim -%}
+                    {%- if sp and sp not in u.speakers and own(sp) | trim == 'no' -%}
+                      {%- set c.free = c.free + [{'area': x, 'speaker': sp}] -%}
+                    {%- else -%}
+                      {%- set c.busy = c.busy + [{'area': x, 'speaker': ''}] -%}
+                    {%- endif -%}
+                  {%- endif -%}
+                {%- endfor -%}
+              {%- endif -%}
+              {#- Decide the new set of rooms. -#}
+              {%- set d = namespace(rooms=rooms, drop=false, wait=false, pause=false) -%}
+              {%- if c.free | count > 0 -%}
+                {%- set d.rooms = r.stay + c.free -%}
+              {%- elif r.stay | count == 0 and c.busy | count > 0 -%}
+                {%- set d.wait = true -%}
+                {%- set d.rooms = c.busy -%}
+              {%- elif r.stay | count == 0 -%}
+                {%- if r.empty_min > end_after -%}{%- set d.drop = true -%}
+                {%- elif r.empty_min > pause_after and playing -%}{%- set d.pause = true -%}{%- endif -%}
+              {%- elif r.old | count > 0 -%}
+                {%- set d.rooms = r.stay + (r.gone | reject('in', r.old) | list) -%}
+              {%- endif -%}
+              {#- Turn the decision into Music Assistant actions. -#}
+              {%- set old_sp = rooms | map(attribute='speaker') | reject('eq', '') | unique | list -%}
+              {%- if d.drop or d.wait -%}
+                {%- for sp in old_sp if sp != p -%}{%- set ns.actions = ns.actions + [{'do': 'unjoin', 'player': sp}] -%}{%- endfor -%}
+                {%- if playing -%}{%- set ns.actions = ns.actions + [{'do': 'pause', 'player': p}] -%}{%- endif -%}
+                {%- if d.wait -%}{%- set ns.follows = ns.follows + [{'player': p, 'rooms': d.rooms}] -%}{%- endif -%}
+                {%- set ns.changed = true -%}
+              {%- elif d.rooms != rooms -%}
+                {%- set new_sp = d.rooms | map(attribute='speaker') | reject('eq', '') | unique | list -%}
+                {%- set leader = p if (p in new_sp or new_sp | count == 0) else new_sp[0] -%}
+                {%- set members = new_sp | reject('eq', leader) | list -%}
+                {%- if leader != p -%}
+                  {#- The leader's room was left: move the queue to a room that still listens. -#}
+                  {%- for sp in old_sp if sp != p -%}{%- set ns.actions = ns.actions + [{'do': 'unjoin', 'player': sp}] -%}{%- endfor -%}
+                  {%- set ns.actions = ns.actions + [{'do': 'transfer', 'player': p, 'to': leader}] -%}
+                  {%- if members | count > 0 -%}{%- set ns.actions = ns.actions + [{'do': 'join', 'player': leader, 'members': members}] -%}{%- endif -%}
+                {%- else -%}
+                  {%- for sp in old_sp if sp != p and sp not in new_sp -%}{%- set ns.actions = ns.actions + [{'do': 'unjoin', 'player': sp}] -%}{%- endfor -%}
+                  {%- set added = members | reject('in', old_sp) | list -%}
+                  {%- if added | count > 0 -%}{%- set ns.actions = ns.actions + [{'do': 'join', 'player': leader, 'members': members}] -%}{%- endif -%}
+                  {%- if not playing and added | count > 0 -%}{%- set ns.actions = ns.actions + [{'do': 'play', 'player': leader}] -%}{%- endif -%}
+                {%- endif -%}
+                {%- set ns.follows = ns.follows + [{'player': leader, 'rooms': d.rooms}] -%}
+                {%- set ns.changed = true -%}
+              {%- else -%}
+                {%- if d.pause -%}{%- set ns.actions = ns.actions + [{'do': 'pause', 'player': p}] -%}{%- endif -%}
+                {%- set ns.follows = ns.follows + [e] -%}
               {%- endif -%}
             {%- endfor -%}
             {{ {'actions': ns.actions, 'follows': ns.follows, 'changed': ns.changed} }}
@@ -180,7 +228,13 @@ automation:
           for_each: "{{ plan.actions }}"
           sequence:
             - choose:
-                - conditions: "{{ repeat.item.do == 'move' }}"
+                - conditions: "{{ repeat.item.do == 'unjoin' }}"
+                  sequence:
+                    - action: media_player.unjoin
+                      continue_on_error: true
+                      target:
+                        entity_id: "{{ repeat.item.player }}"
+                - conditions: "{{ repeat.item.do == 'transfer' }}"
                   sequence:
                     - action: music_assistant.transfer_queue
                       continue_on_error: true
@@ -189,6 +243,20 @@ automation:
                       data:
                         source_player: "{{ repeat.item.player }}"
                         auto_play: true
+                - conditions: "{{ repeat.item.do == 'join' }}"
+                  sequence:
+                    - action: media_player.join
+                      continue_on_error: true
+                      target:
+                        entity_id: "{{ repeat.item.player }}"
+                      data:
+                        group_members: "{{ repeat.item.members }}"
+                - conditions: "{{ repeat.item.do == 'play' }}"
+                  sequence:
+                    - action: media_player.media_play
+                      continue_on_error: true
+                      target:
+                        entity_id: "{{ repeat.item.player }}"
                 - conditions: "{{ repeat.item.do == 'pause' }}"
                   sequence:
                     - action: media_player.media_pause
