@@ -2,6 +2,6 @@
 
 Speakers per room and Music Assistant.
 
-Add the YAML as `theopenhome_media.yaml` in this folder. The prefix keeps the name unique, since Home Assistant names each package after its file.
-
-_Coming soon._
+| File | What it does |
+|---|---|
+| [theopenhome_follow_me.yaml](theopenhome_follow_me.yaml) | Follow me: music moves to the next room with presence. No one is tracked. See [docs/follow-me.md](../../../../docs/follow-me.md). |

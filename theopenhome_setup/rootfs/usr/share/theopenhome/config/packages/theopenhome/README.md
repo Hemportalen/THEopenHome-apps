@@ -9,14 +9,14 @@ The [THEopenHome Setup app](../../../README.md#install) keeps this folder up to 
 | Package | Contents |
 |---|---|
 | [core](core/) | HTTP, trusted networks for the panels, recorder, logger |
-| [presence](presence/) | mmWave rooms, people at home, "Follow me" |
+| [presence](presence/) | mmWave presence per room (someone is there, never who) |
 | [lighting](lighting/) | Scenes and evening mode per room |
 | [climate](climate/) | Floor heating, ventilation |
 | [energy](energy/) | Electricity price and forecast, solar, battery, grid |
 | [security](security/) | Alarm (Alarmo), locks, gate, cameras, licence plate recognition |
 | [outdoor](outdoor/) | Weather station, pool, garden and terrace lighting |
 | [household](household/) | Robot vacuum, lawn mower |
-| [media](media/) | Room speakers, Music Assistant |
+| [media](media/) | Room speakers, Music Assistant, "Follow me" |
 | [panels](panels/) | Helpers and settings for the wall panels |
 | [assistant](assistant/) | Local AI, Assist pipeline, voice |
 
