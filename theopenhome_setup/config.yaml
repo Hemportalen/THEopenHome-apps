@@ -1,0 +1,15 @@
+name: THEopenHome Setup
+version: "0.1.0"
+slug: theopenhome_setup
+description: Adds the THEopenHome folder structure and packages to your configuration without touching your own files.
+url: https://github.com/Hemportalen/THEopenHome/tree/main/Home%20Assistant
+arch:
+  - aarch64
+  - amd64
+startup: once
+boot: manual
+init: false
+homeassistant_api: true
+map:
+  - type: homeassistant_config
+    read_only: false

@@ -1,0 +1,23 @@
+# THEopenHome – Home Assistant entry point
+# Keep this file small. Everything else lives in packages/.
+
+default_config:
+
+homeassistant:
+  name: !secret home_name
+  latitude: !secret home_latitude
+  longitude: !secret home_longitude
+  elevation: !secret home_elevation
+  unit_system: metric
+  currency: SEK
+  country: SE
+  time_zone: Europe/Stockholm
+  packages: !include_dir_named packages
+
+frontend:
+  themes: !include_dir_merge_named themes
+
+# UI-created automations, scripts and scenes stay in the house (not committed).
+automation ui: !include automations.yaml
+script ui: !include scripts.yaml
+scene: !include scenes.yaml

@@ -1,0 +1,181 @@
+#!/usr/bin/with-contenv bash
+# THEopenHome Setup
+# Adds the THEopenHome structure to /homeassistant without touching the user's own files.
+#
+# - Folders and files owned by THEopenHome (named "theopenhome") are updated.
+# - Everything else is only added if it is missing.
+# - configuration.yaml is changed only to add the two include lines, after a backup.
+# - The configuration is checked afterwards; a failed check restores the backup.
+set -u
+
+CONFIG_DIR="${CONFIG_DIR:-/homeassistant}"
+PAYLOAD="${PAYLOAD:-/usr/share/theopenhome/config}"
+API="${API:-http://supervisor/core/api}"
+TOKEN="${SUPERVISOR_TOKEN:-}"
+STAMP="$(date +%Y%m%d-%H%M%S)"
+CONF="$CONFIG_DIR/configuration.yaml"
+BACKUP=""
+
+log() { echo "[theopenhome] $*"; }
+added=(); updated=(); notes=()
+
+# Folders that belong to THEopenHome and are kept up to date.
+OWNED_DIRS=(
+  "packages/theopenhome"
+  "themes/theopenhome"
+  "blueprints/automation/theopenhome"
+  "blueprints/script/theopenhome"
+)
+
+if [ ! -d "$CONFIG_DIR" ]; then
+  log "Configuration folder $CONFIG_DIR not found."
+  exit 1
+fi
+
+# 1. Owned folders: copy and overwrite (never delete).
+for d in "${OWNED_DIRS[@]}"; do
+  [ -d "$PAYLOAD/$d" ] || continue
+  mkdir -p "$CONFIG_DIR/$d"
+  while IFS= read -r -d '' f; do
+    rel="${f#"$PAYLOAD"/}"
+    dst="$CONFIG_DIR/$rel"
+    mkdir -p "$(dirname "$dst")"
+    if [ ! -e "$dst" ]; then cp "$f" "$dst"; added+=("$rel")
+    elif ! cmp -s "$f" "$dst"; then cp "$f" "$dst"; updated+=("$rel"); fi
+  done < <(find "$PAYLOAD/$d" -type f -print0)
+done
+
+# Owned files outside owned folders (prefixed theopenhome_).
+while IFS= read -r -d '' f; do
+  rel="${f#"$PAYLOAD"/}"
+  case "$rel" in packages/theopenhome/*|themes/theopenhome/*|blueprints/*/theopenhome/*) continue;; esac
+  dst="$CONFIG_DIR/$rel"
+  mkdir -p "$(dirname "$dst")"
+  if [ ! -e "$dst" ]; then cp "$f" "$dst"; added+=("$rel")
+  elif ! cmp -s "$f" "$dst"; then cp "$f" "$dst"; updated+=("$rel"); fi
+done < <(find "$PAYLOAD" -type f -name 'theopenhome_*' -print0)
+
+# 2. Everything else: add only if missing. secrets.example.yaml is handled below.
+fresh_conf=0
+[ -e "$CONF" ] || fresh_conf=1
+while IFS= read -r -d '' f; do
+  rel="${f#"$PAYLOAD"/}"
+  case "$rel" in
+    packages/theopenhome/*|themes/theopenhome/*|blueprints/*/theopenhome/*) continue;;
+    secrets.example.yaml) continue;;
+  esac
+  case "$(basename "$rel")" in theopenhome_*) continue;; esac
+  dst="$CONFIG_DIR/$rel"
+  if [ ! -e "$dst" ]; then
+    mkdir -p "$(dirname "$dst")"
+    cp "$f" "$dst"; added+=("$rel")
+  fi
+done < <(find "$PAYLOAD" -type f -print0)
+
+# Empty folders used by the panels.
+mkdir -p "$CONFIG_DIR/www/skarmslackare/bildspel"
+
+# UI files that configuration.yaml includes must exist.
+if [ "$fresh_conf" = 1 ]; then
+  for f in automations.yaml scripts.yaml scenes.yaml; do
+    if [ ! -e "$CONFIG_DIR/$f" ]; then
+      if [ "$f" = automations.yaml ]; then echo "[]" > "$CONFIG_DIR/$f"; else : > "$CONFIG_DIR/$f"; fi
+      added+=("$f")
+    fi
+  done
+fi
+
+# 3. configuration.yaml: make sure packages and themes are loaded.
+backup_conf() {
+  if [ -z "$BACKUP" ]; then
+    BACKUP="$CONF.theopenhome-backup-$STAMP"
+    cp "$CONF" "$BACKUP"
+  fi
+}
+
+# Insert "  <line>" right after a top-level "<key>:" line, using the block's own indent.
+insert_under() {
+  local key="$1" line="$2" indent
+  indent="$(awk -v k="^$key:[[:space:]]*$" '
+    found && NF { match($0, /^[ ]*/); print RLENGTH; exit }
+    $0 ~ k { found=1 }' "$CONF")"
+  [ -n "$indent" ] && [ "$indent" -gt 0 ] || indent=2
+  local pad; pad="$(printf '%*s' "$indent" '')"
+  awk -v k="^$key:[[:space:]]*$" -v ins="$pad$line" '
+    { print } $0 ~ k && !done { print ins; done=1 }' "$CONF" > "$CONF.tmp" && mv "$CONF.tmp" "$CONF"
+}
+
+ensure_include() {
+  local parent="$1" child="$2" value="$3"
+  if grep -Eq "^[[:space:]]+$child:[[:space:]]*!include_dir_(merge_)?named[[:space:]]+$child[[:space:]]*$" "$CONF"; then
+    return 0
+  elif grep -Eq "^[[:space:]]+$child:" "$CONF"; then
+    notes+=("configuration.yaml already sets '$child:' in another way. Make sure it loads the folder $child/ (for example: $child: $value).")
+  elif grep -Eq "^$parent:[[:space:]]*$" "$CONF"; then
+    backup_conf; insert_under "$parent" "$child: $value"; updated+=("configuration.yaml ($parent: $child)")
+  elif grep -Eq "^$parent:" "$CONF"; then
+    notes+=("configuration.yaml sets '$parent:' on one line. Add '$child: $value' under $parent: by hand.")
+  else
+    backup_conf; printf '\n%s:\n  %s: %s\n' "$parent" "$child" "$value" >> "$CONF"; updated+=("configuration.yaml ($parent: $child)")
+  fi
+}
+
+if [ "$fresh_conf" = 0 ]; then
+  ensure_include homeassistant packages "!include_dir_named packages"
+  ensure_include frontend themes "!include_dir_merge_named themes"
+fi
+
+# 4. secrets.yaml: add every secret that our files use but that is missing.
+SECRETS="$CONFIG_DIR/secrets.yaml"
+EXAMPLE="$PAYLOAD/secrets.example.yaml"
+[ -e "$SECRETS" ] || { : > "$SECRETS"; added+=("secrets.yaml"); }
+needed="$(grep -rhoE '!secret[[:space:]]+[A-Za-z0-9_]+' --include='*.yaml' \
+  "$CONF" "$CONFIG_DIR/packages/theopenhome" 2>/dev/null | awk '{print $2}' | sort -u)"
+missing=()
+for key in $needed; do
+  grep -Eq "^$key:" "$SECRETS" && continue
+  val="$(grep -E "^$key:" "$EXAMPLE" 2>/dev/null | head -n1)"
+  [ -n "$val" ] || val="$key: \"CHANGE ME\""
+  printf '%s\n' "$val" >> "$SECRETS"
+  missing+=("$key")
+done
+if [ ${#missing[@]} -gt 0 ]; then
+  notes+=("Fill in these values in secrets.yaml: ${missing[*]}")
+fi
+
+# 5. Check the configuration and report.
+api() { curl -sf -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" "$API/$1" ${2:+-d "$2"}; }
+
+check_ok=1
+if [ -n "$TOKEN" ]; then
+  result="$(api config/core/check_config || true)"
+  if [ -n "$result" ] && [ "$(echo "$result" | jq -r '.result')" != "valid" ]; then
+    check_ok=0
+    errors="$(echo "$result" | jq -r '.errors // "unknown error"')"
+    if [ -n "$BACKUP" ]; then
+      cp "$BACKUP" "$CONF"
+      notes+=("The configuration check failed, so configuration.yaml was restored from $(basename "$BACKUP"). Error: $errors")
+    else
+      notes+=("The configuration check failed: $errors")
+    fi
+  fi
+fi
+
+msg="**Added:** ${#added[@]} · **Updated:** ${#updated[@]}"
+[ -n "$BACKUP" ] && [ "$check_ok" = 1 ] && msg="$msg"$'\n\n'"A backup of configuration.yaml was saved as $(basename "$BACKUP")."
+for n in "${notes[@]}"; do msg="$msg"$'\n\n'"- $n"; done
+if [ "$check_ok" = 1 ]; then
+  msg="$msg"$'\n\n'"Restart Home Assistant to load the changes."
+fi
+
+log "Added: ${added[*]:-none}"
+log "Updated: ${updated[*]:-none}"
+for n in "${notes[@]}"; do log "Note: $n"; done
+
+if [ -n "$TOKEN" ]; then
+  body="$(jq -n --arg t "THEopenHome Setup" --arg m "$msg" '{title:$t, message:$m, notification_id:"theopenhome_setup"}')"
+  api services/persistent_notification/create "$body" > /dev/null || log "Could not create the notification."
+fi
+
+[ "$check_ok" = 1 ] || exit 1
+log "Done."
