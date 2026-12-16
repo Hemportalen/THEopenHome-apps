@@ -13,6 +13,20 @@ Adds the THEopenHome structure to your Home Assistant configuration. Press **Sta
 
 Then restart Home Assistant.
 
+## Wall panel login
+
+The wall panels log in without a password, but only from their own network. Home Assistant reads this only from `configuration.yaml`, never from a package. A new installation gets it automatically. If you already had a `configuration.yaml`, the app does not change your login settings; add this under `homeassistant:` yourself:
+
+```yaml
+  auth_providers:
+    - type: homeassistant
+    - type: trusted_networks
+      trusted_networks:
+        - !secret panel_network
+```
+
+Set `panel_network` in `secrets.yaml` to the panels' own network (for example `192.168.50.0/24`). Use a network that only the panels are on: every device on it can log in without a password.
+
 ## After an update
 
 Run the app again (press **Start**) to get the latest THEopenHome files.

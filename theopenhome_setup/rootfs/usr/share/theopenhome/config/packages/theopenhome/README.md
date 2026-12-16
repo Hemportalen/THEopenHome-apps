@@ -9,7 +9,7 @@ The [THEopenHome Setup app](../../../README.md#install) keeps this folder up to 
 | Package | Contents |
 |---|---|
 | [core](core/) | HTTP, trusted networks for the panels, recorder, logger |
-| [presence](presence/) | mmWave presence per room (someone is there, never who) |
+| [presence](presence/) | Everything Presence One per room (someone is there, never who) |
 | [lighting](lighting/) | Scenes and evening mode per room |
 | [climate](climate/) | Floor heating, ventilation |
 | [energy](energy/) | Electricity price and forecast, solar, battery, grid |
@@ -19,6 +19,36 @@ The [THEopenHome Setup app](../../../README.md#install) keeps this folder up to 
 | [media](media/) | Room speakers, Music Assistant, "Follow me" |
 | [panels](panels/) | Helpers and settings for the wall panels |
 | [assistant](assistant/) | Local AI, Assist pipeline, voice |
+
+## How devices are found
+
+The house is new, so no package names a real device. Everything is found through Home Assistant:
+
+- **Areas (rooms).** Presence, lights, thermostats, speakers and sensors are used per area. Assign every device to its room and it is picked up.
+- **Device class and domain.** For example occupancy sensors for presence, illuminance for darkness, window sensors for floor heating, covers with device class garage or gate.
+- **Labels** (Settings → Labels) where the device class is not enough. The label ID must match:
+
+| Label | On | Used by |
+|---|---|---|
+| `theopenhome_manual` | Lights and thermostats that automations leave alone | lighting, climate |
+| `theopenhome_evening` | Lights that are on in the evening | lighting |
+| `theopenhome_garden` | Garden and terrace lights | outdoor |
+| `theopenhome_security` | Lights that stay on when the house is armed | security |
+| `theopenhome_wet_room` | Areas: bathrooms and laundry (humidity boosts ventilation) | climate |
+| `theopenhome_ventilation` | The ventilation fan (FTX) | climate |
+| `theopenhome_floor_heating_pump` | The floor heating circulation pump (switch), on while a room calls for heat | climate |
+| `theopenhome_grid_import` / `theopenhome_grid_export` | The meter's import and export sensors (power and energy) | energy |
+| `theopenhome_solar` / `theopenhome_battery` | Solar and home battery sensors | energy |
+| `theopenhome_pool` / `theopenhome_pool_pump` / `theopenhome_pool_heater` | Pool sensors, pump and heater | outdoor |
+| `theopenhome_notify` | Notify entities that get THEopenHome notifications | core |
+
+## Defaults
+
+Helpers never use `initial`, since Home Assistant would then reset them at every restart. Each package sets its default values once, the first time it starts, and records it in `sensor.theopenhome_defaults`. To get a package's defaults back, run `script.theopenhome_defaults_reset` with the package name and restart.
+
+## Dependencies between packages
+
+`core` is needed by all of them (house mode, notifications, defaults). Lighting uses the events from `presence`. Security calls a script in `lighting`. Outdoor uses the cheap hours from `energy` if it is there, and household uses rain from `outdoor` and presence from `presence`. The assistant reads the other packages' sensors for its suggestions, and works without them.
 
 ## Rules
 

@@ -2,6 +2,10 @@
 
 Floor heating per room and ventilation.
 
-Add the YAML as `theopenhome_climate.yaml` in this folder. The prefix keeps the name unique, since Home Assistant names each package after its file.
+| File | What it does |
+|---|---|
+| [theopenhome_climate.yaml](theopenhome_climate.yaml) | Every thermostat in a room follows the house mode (comfort, night setback, away, vacation) plus the room's own offset (`script.theopenhome_climate_room_offset`). An open window turns the room's heating off. Fans with the label `theopenhome_ventilation` run at normal, boost or away speed; humidity in rooms with the label `theopenhome_wet_room` starts a boost (any humidity sensor there except the Everything Presence One's own). |
 
-_Coming soon._
+The label `theopenhome_manual` keeps a thermostat out of the automations.
+
+The valves are planned to be driven by a valve controller such as Voltlog's Tasmota ESP32 floor heating valve controller, which has no thermostat of its own. Create a Generic thermostat helper per room (valve channel as heater, the room's temperature sensor) and assign it to the room; the steps are at the top of the YAML file.

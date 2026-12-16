@@ -2,6 +2,8 @@
 
 Weather station (Ecowitt), pool temperature and water quality, pump, pool heating and garden lighting.
 
-Add the YAML as `theopenhome_outdoor.yaml` in this folder. The prefix keeps the name unique, since Home Assistant names each package after its file.
+| File | What it does |
+|---|---|
+| [theopenhome_outdoor.yaml](theopenhome_outdoor.yaml) | Outdoor temperature, rain and wind from Ecowitt. The pool pump runs its daily hours in the cheapest hours, the heater runs with it below the target, and `sensor.theopenhome_pool_quality` checks pH, chlorine and ORP. Garden lights with the label `theopenhome_garden` turn on at sunset. |
 
-_Coming soon._
+Pool devices are found by the labels `theopenhome_pool`, `theopenhome_pool_pump` and `theopenhome_pool_heater`.
