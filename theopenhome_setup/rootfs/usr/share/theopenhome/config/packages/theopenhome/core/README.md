@@ -1,7 +1,9 @@
 # core
 
-HTTP settings, `trusted_networks` limited to the panel network, recorder and logger.
+HTTP settings, recorder and logger, the house mode, the shared notification and the defaults for every package.
 
-Add the YAML as `theopenhome_core.yaml` in this folder. The prefix keeps the name unique, since Home Assistant names each package after its file.
+| File | What it does |
+|---|---|
+| [theopenhome_core.yaml](theopenhome_core.yaml) | House mode `input_select.theopenhome_house_mode` (home, away, night, vacation), switched to night and back at set times and by the alarm. `script.theopenhome_notify` notifies in Home Assistant, to notify entities with the label `theopenhome_notify` and to an optional notify action. `sensor.theopenhome_defaults` records which packages have set their default helper values. |
 
-_Coming soon._
+`trusted_networks` for the panels is set in `configuration.yaml`, because Home Assistant does not read `auth_providers` from a package. It uses `panel_network` from `secrets.yaml`.

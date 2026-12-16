@@ -123,6 +123,11 @@ ensure_include() {
 if [ "$fresh_conf" = 0 ]; then
   ensure_include homeassistant packages "!include_dir_named packages"
   ensure_include frontend themes "!include_dir_merge_named themes"
+  # Wall panel login (trusted_networks) only works from configuration.yaml, and we never
+  # change a user's login settings on our own. Point to it instead.
+  if ! grep -Eq "^[[:space:]]*-?[[:space:]]*type:[[:space:]]*trusted_networks" "$CONF"; then
+    notes+=("The wall panels log in without a password through trusted_networks, which Home Assistant only reads from configuration.yaml. To use it, add auth_providers under homeassistant: as shown in the app's documentation, and set panel_network in secrets.yaml.")
+  fi
 fi
 
 # 4. secrets.yaml: add every secret that our files use but that is missing.

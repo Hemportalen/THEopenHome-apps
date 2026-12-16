@@ -13,6 +13,14 @@ homeassistant:
   country: SE
   time_zone: Europe/Stockholm
   packages: !include_dir_named packages
+  # Wall panels log in without a password, but only from their own network
+  # (panel_network in secrets.yaml). Everything else uses a normal login.
+  # This has to be here: Home Assistant does not read auth_providers from a package.
+  auth_providers:
+    - type: homeassistant
+    - type: trusted_networks
+      trusted_networks:
+        - !secret panel_network
 
 frontend:
   themes: !include_dir_merge_named themes
