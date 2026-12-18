@@ -289,7 +289,8 @@ async def _model(request: web.Request) -> web.Response:
 async def _nightly(app: web.Application) -> None:
     """Count the habits once a night."""
     brain = app[BRAIN]
-    last_day = None
+    # Habits kept from before a restart are tonight's; counting at once would use a house Home Assistant has not sent yet.
+    last_day = datetime.now(ZoneInfo(brain.house.time_zone)).date() if brain.habits else None
     while True:
         await asyncio.sleep(60)
         moment = datetime.now(ZoneInfo(brain.house.time_zone))
