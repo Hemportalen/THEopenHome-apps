@@ -17,6 +17,8 @@ With a Mac or a Windows PC that can run a language model, install THEaiBrain on 
 1. Install **THEaiBrain** and press **Start**. The first start takes a few minutes.
 2. Home Assistant says that THEsmartHome found THEaiBrain. Accept it under **Settings → Devices & services**.
 
+   If it does not show up: open the app's **Log** tab. It shows the address and the token. Enter them under **Settings → Devices & services → THEsmartHome → Configure → Assistant**.
+
 That is all. Suggestions start after a few days, when the brain has learnt the house's habits.
 
 ## Settings

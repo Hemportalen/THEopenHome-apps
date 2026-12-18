@@ -89,6 +89,13 @@ def ai_task(api: str, token: str, entity_id: str | None = None) -> Callable[[str
     return ask
 
 
+def log_address(address: str, token: str) -> None:
+    """The address and the token in the app's log, to enter them by hand if THEsmartHome did not find the brain."""
+    _LOGGER.info(
+        "To connect by hand: THEsmartHome → Configure → Assistant. Address: %s  Token: %s", address, token
+    )
+
+
 async def announce(token: str, port: int, supervisor_token: str, attempts: int = 10) -> bool:
     """Tell Home Assistant where the brain is, so THEsmartHome finds it by itself."""
     headers = {"Authorization": f"Bearer {supervisor_token}"}
@@ -104,8 +111,11 @@ async def announce(token: str, port: int, supervisor_token: str, attempts: int =
                 ) as response:
                     response.raise_for_status()
             _LOGGER.info("THEsmartHome can now find the brain at http://%s:%s", host, port)
+            log_address(f"http://{host}:{port}", token)
             return True
         except (ClientError, KeyError, TimeoutError) as err:
             _LOGGER.warning("Could not tell Home Assistant where the brain is (%s), trying again", err)
             await asyncio.sleep(min(60, 5 * (attempt + 1)))
+    # Home Assistant could not be told: the address it can usually reach the app on.
+    log_address(f"http://<this app's hostname>:{port}", token)
     return False

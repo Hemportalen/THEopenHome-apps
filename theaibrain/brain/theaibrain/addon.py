@@ -9,7 +9,8 @@ THEsmartHome apps repository):
     voice_id         recognise who is speaking (the voice model runs in the app)
 
 The token is made the first time and kept in /data/token. Home Assistant is
-told where the brain is, so THEsmartHome sets it up by itself.
+told where the brain is, so THEsmartHome sets it up by itself. The address and
+the token are also written to the app's log, to enter them by hand if needed.
 """
 
 from __future__ import annotations
@@ -26,7 +27,7 @@ from aiohttp import web
 
 from . import __version__
 from .engine import Brain
-from .homeassistant import CORE_API, ai_task, announce
+from .homeassistant import CORE_API, ai_task, announce, log_address
 from .server import make_app, ollama
 from .store import Store
 from .voice import Voices
@@ -74,6 +75,8 @@ def build(data: Path, settings: dict[str, Any], supervisor_token: str) -> tuple[
     async def tell_home_assistant(app: web.Application) -> None:
         if supervisor_token:
             app["announce"] = asyncio.create_task(announce(brain_token, PORT, supervisor_token))
+        else:
+            log_address(f"http://<this computer>:{PORT}", brain_token)
 
     app.on_startup.append(tell_home_assistant)
     return app, brain_token
