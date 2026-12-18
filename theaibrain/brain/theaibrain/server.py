@@ -26,7 +26,17 @@
     GET  /wakeword/optimize?word=    how far it has come: state, progress, seconds left, version
     GET  /wakeword/model?word=&file=json|tflite    the version in use
 
-Every request carries "Authorization: Bearer <token>".
+    Training in Google Colab (when there is no training command). Home Assistant
+    passes these on from the notebook, with the ticket from /wakeword/optimize:
+    GET  /wakeword/colab/package?word=&ticket=     the recordings, as a zip
+    POST /wakeword/colab/progress?word=&ticket=    {"progress": 0..1, "remaining": seconds}
+    POST /wakeword/colab/result?word=&ticket=      a zip: <word>.tflite, <word>.json, result.json
+    POST /wakeword/colab/failed?word=&ticket=      {"error": ...}
+
+    POST /pair                       the token, once, for the Home Assistant that found the brain
+                                     on the network (discovery.py); needs no token
+
+Every other request carries "Authorization: Bearer <token>".
 """
 
 from __future__ import annotations
@@ -42,6 +52,7 @@ from zoneinfo import ZoneInfo
 from aiohttp import ClientSession, ClientTimeout, web
 
 from . import __version__
+from .discovery import Pairing, advertise
 from .engine import Brain
 from .store import Store
 from .suggest import ollama_request, parse_ollama
@@ -54,17 +65,31 @@ BRAIN = web.AppKey("brain", Brain)
 VOICES = web.AppKey("voices", Voices)
 WAKEWORD = web.AppKey("wakeword", WakeWordSamples)
 OPTIMIZER = web.AppKey("optimizer", Optimizer)
+PAIRING = web.AppKey("pairing", Pairing)
 DEFAULT_WORD = "hej_huset"
 HABITS_AT = (3, 30)  # count the habits every night at 03:30
 
 
 @web.middleware
 async def _auth(request: web.Request, handler):
+    if request.path == "/pair" and request.method == "POST":
+        return await handler(request)
     token = request.app["token"]
     given = request.headers.get("Authorization", "").removeprefix("Bearer ").strip()
     if not token or not hmac.compare_digest(given, token):
         raise web.HTTPUnauthorized()
+    pairing = request.app.get(PAIRING)
+    if pairing is not None and not pairing.paired:
+        pairing.close()  # entered by hand: the token is already in use
     return await handler(request)
+
+
+async def _pair(request: web.Request) -> web.Response:
+    pairing = request.app.get(PAIRING)
+    token = pairing.take() if pairing is not None else None
+    if token is None:
+        raise web.HTTPForbidden(text="pairing_closed")
+    return web.json_response({"token": token})
 
 
 async def _health(request: web.Request) -> web.Response:
@@ -214,6 +239,33 @@ async def _optimize(request: web.Request) -> web.Response:
         raise web.HTTPServiceUnavailable(text=str(err)) from err
 
 
+async def _colab(request: web.Request) -> web.Response:
+    optimizer = request.app[OPTIMIZER]
+    word = request.query.get("word", DEFAULT_WORD)
+    ticket = request.query.get("ticket", "")
+    step = request.match_info["step"]
+    try:
+        if step == "package" and request.method == "GET":
+            body = await asyncio.to_thread(optimizer.package, word, ticket)
+            return web.Response(body=body, content_type="application/zip")
+        if step == "progress" and request.method == "POST":
+            data = await request.json()
+            optimizer.colab_progress(word, ticket, float(data.get("progress") or 0), data.get("remaining"))
+            return web.json_response({"ok": True})
+        if step == "failed" and request.method == "POST":
+            data = await request.json()
+            optimizer.colab_failed(word, ticket, str(data.get("error") or "failed"))
+            return web.json_response({"ok": True})
+        if step == "result" and request.method == "POST":
+            status = await asyncio.to_thread(optimizer.colab_result, word, ticket, await request.read())
+            return web.json_response(status)
+    except PermissionError as err:
+        raise web.HTTPForbidden(text="ticket") from err
+    except (ValueError, TypeError) as err:
+        raise web.HTTPBadRequest(text=str(err)) from err
+    raise web.HTTPNotFound()
+
+
 async def _model(request: web.Request) -> web.Response:
     path = request.app[OPTIMIZER].model_file(request.query.get("word", DEFAULT_WORD), request.query.get("file", "json"))
     if path is None:
@@ -252,6 +304,7 @@ def make_app(
     app.add_routes(
         [
             web.get("/health", _health),
+            web.post("/pair", _pair),
             web.post("/house", _house),
             web.post("/events", _events),
             web.post("/history", _history),
@@ -273,6 +326,8 @@ def make_app(
             web.post("/wakeword/optimize", _optimize),
             web.get("/wakeword/optimize", _optimize),
             web.get("/wakeword/model", _model),
+            web.get("/wakeword/colab/{step}", _colab),
+            web.post("/wakeword/colab/{step}", _colab),
         ]
     )
 
@@ -313,5 +368,17 @@ def ollama(url: str, model: str):
 
 
 def run(db: str, token: str, ollama_url: str, model: str, host: str, port: int) -> None:
-    brain = Brain(Store(db), ollama(ollama_url, model))
-    web.run_app(make_app(brain, token), host=host, port=port)
+    store = Store(db)
+    brain = Brain(store, ollama(ollama_url, model))
+    app = make_app(brain, token)
+    # On a computer, the brain announces itself so THEsmartHome finds it (the app in Home Assistant uses Supervisor instead).
+    app[PAIRING] = Pairing(store, token)
+
+    async def announced(app: web.Application):
+        zc = await advertise(port, __version__)
+        yield
+        if zc is not None:
+            await zc.async_close()
+
+    app.cleanup_ctx.append(announced)
+    web.run_app(app, host=host, port=port)

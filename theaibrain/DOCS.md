@@ -17,6 +17,8 @@ With a Mac or a Windows PC that can run a language model, install THEaiBrain on 
 1. Install **THEaiBrain** and press **Start**. The first start takes a few minutes.
 2. Home Assistant says that THEsmartHome found THEaiBrain. Accept it under **Settings → Devices & services**.
 
+   If it does not show up: open the app's **Log** tab. It shows the address and the token. Enter them under **Settings → Devices & services → THEsmartHome → Configure → Assistant**.
+
 That is all. Suggestions start after a few days, when the brain has learnt the house's habits.
 
 ## Settings
@@ -31,6 +33,12 @@ That is all. Suggestions start after a few days, when the brain has learnt the h
 
 The names of the rooms and the devices it may suggest something for, the habits in words ("the kitchen light is usually off by 22:50 on weekdays"), what is out of the ordinary right now and the answers to earlier suggestions. It never gets audio, voice profiles or the history itself.
 
-## What the app does not do
+## Training the wake word
 
-Training the wake word needs a graphics card. The ready-made *Hej huset* is used, or it can be trained by THEaiBrain on a computer of your own.
+Training *Hej huset* needs a graphics card, so the app has it done in **Google Colab**, for free on Google's graphics cards:
+
+1. Press **Optimera väckningsordet** on a panel. Home Assistant shows a notification with a link and a code.
+2. Open the link, sign in with a Google account and paste the code.
+3. Choose **Runtime → Run all** and keep the tab open for about an hour. The panels show how far it has come.
+
+The new version comes back to Home Assistant by itself and is used only if it is better than the one in use. Colab reaches Home Assistant through its address on the internet, so this needs **Home Assistant Cloud** or an external URL (**Settings → System → Network**). The recordings of the wake word are sent to Google for the training and are gone when the Colab session ends.

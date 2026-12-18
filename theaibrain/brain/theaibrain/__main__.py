@@ -54,14 +54,23 @@ def settings(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--host", default=default("host", "0.0.0.0"))
     parser.add_argument("--port", type=int, default=int(default("port", "8765")))
     parser.add_argument("--wakeword-train", default=default("wakeword_train", ""))
+    parser.add_argument("--open-pairing", action="store_true", help="let the next Home Assistant that finds the brain take the token, then exit")
     args = parser.parse_args(argv)
-    if not args.token:
+    if not args.token and not args.open_pairing:
         parser.error("a token is required (--token, THEAIBRAIN_TOKEN or config.json)")
     return args
 
 
 def main() -> None:
     args = settings()
+    if args.open_pairing:
+        from .discovery import open_pairing  # noqa: PLC0415
+        from .store import Store  # noqa: PLC0415
+
+        Path(args.db).parent.mkdir(parents=True, exist_ok=True)
+        open_pairing(Store(args.db))
+        print("THEsmartHome can now find THEaiBrain on the network and set it up (within an hour of its start).")
+        return
     if args.wakeword_train:
         # Read by the optimiser (optimize.py).
         os.environ["THEAIBRAIN_WAKEWORD_TRAIN"] = args.wakeword_train

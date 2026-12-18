@@ -7,7 +7,7 @@ name = "theaibrain"
 description = "THEaiBrain: THEsmartHome's local AI (habits, suggestions, voices, the wake word), next to Ollama on a Mac or Windows computer"
 requires-python = ">=3.11"
 # Windows has no time zone database of its own, so zoneinfo needs tzdata there.
-dependencies = ["aiohttp>=3.9", "tzdata; sys_platform == \"win32\""]
+dependencies = ["aiohttp>=3.9", "zeroconf>=0.132", "ifaddr>=0.2", "tzdata; sys_platform == \"win32\""]
 dynamic = ["version"]
 
 [project.optional-dependencies]
