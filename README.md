@@ -25,7 +25,13 @@ Then raise `version` in `theopenhome_setup/config.yaml` and add a line to `CHANG
 
 ### THEaiBrain
 
-The brain's code is in [`THEaiBrain`](https://github.com/Hemportalen/THEsmartHome/tree/main/THEaiBrain) in the main repository; the app's Dockerfile installs it from there. After a change to the brain, raise `version` in `theaibrain/config.yaml` (and in `theaibrain/__init__.py` in the main repository) and add a line to `theaibrain/CHANGELOG.md`.
+The brain's code is in [`THEaiBrain`](https://github.com/Hemportalen/THEsmartHome/tree/main/THEaiBrain) in the main repository. The main repository is private, so the app carries a copy in `theaibrain/brain`. After a change to the brain:
+
+```bash
+scripts/sync-brain.sh /path/to/THEsmartHome
+```
+
+Then raise `version` in `theaibrain/config.yaml` to the brain's version and add a line to `theaibrain/CHANGELOG.md`.
 
 ## License
 

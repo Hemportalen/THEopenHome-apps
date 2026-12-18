@@ -26,18 +26,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Which version of the brain
-        id: ref
-        run: |
-          # A branch of the main repository with the same name as this one, if there is one: changes to both are tested together.
-          branch="${GITHUB_HEAD_REF:-${GITHUB_REF_NAME}}"
-          if git ls-remote --exit-code --heads https://github.com/Hemportalen/THEsmartHome "$branch" >/dev/null; then
-            echo "ref=$branch" >> "$GITHUB_OUTPUT"
-          else
-            echo "ref=main" >> "$GITHUB_OUTPUT"
-          fi
       - name: Build
-        run: docker build --build-arg THEAIBRAIN_REF=${{ steps.ref.outputs.ref }} -t theaibrain theaibrain
+        run: docker build -t theaibrain theaibrain
       - name: Start and ask
         run: |
           mkdir -p data
