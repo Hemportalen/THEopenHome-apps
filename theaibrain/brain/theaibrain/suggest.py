@@ -287,6 +287,22 @@ SCHEMA = {
 }
 
 
+def structure(schema: dict[str, Any] = SCHEMA) -> dict[str, Any]:
+    """The suggestion's JSON schema as a Home Assistant AI task structure (fields with selectors)."""
+    required = set(schema.get("required", []))
+    fields: dict[str, Any] = {}
+    for name, spec in schema["properties"].items():
+        kind = spec.get("type")
+        if kind == "boolean":
+            selector: dict[str, Any] = {"boolean": {}}
+        elif kind == "array":
+            selector = {"text": {"multiple": True}}
+        else:
+            selector = {"text": {}}
+        fields[name] = {"description": name, "required": name in required, "selector": selector}
+    return fields
+
+
 def prompt(house: House, habits: list[Habit], candidates: list[Candidate], feedback: list[dict[str, Any]], now: float, skip: set[str]) -> tuple[str, str]:
     """(system, user) for the AI."""
     sv = house.language.startswith("sv")

@@ -64,6 +64,9 @@ class House:
     quiet_start: int = 23  # no new suggestions from 23:00 ...
     quiet_end: int = 6  # ... to 06:00
     paused: bool = False
+    # Who writes the suggestions: "brain" (Ollama on this computer, or the app's own choice) or
+    # "home_assistant" (Home Assistant's AI task, such as a cloud agent; Home Assistant asks it for the brain).
+    ai: str = "brain"
 
 
 class Store:

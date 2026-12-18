@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import time
+import uuid
 from collections.abc import Awaitable, Callable
 from dataclasses import asdict
 from datetime import datetime
@@ -18,6 +19,7 @@ _LOGGER = logging.getLogger(__name__)
 
 WINDOW_DAYS = 28
 ASK_EVERY = 15 * 60  # the AI is asked at most every 15 minutes ...
+PENDING_FOR = 5 * 60  # a question for Home Assistant's AI task is dropped after this
 ASK_AGAIN = 60 * 60  # ... and at least every hour while nothing is shown, if something changed
 
 AskAI = Callable[[str, str], Awaitable[dict[str, Any]]]
@@ -37,6 +39,8 @@ class Brain:
         self.started: dict[str, float] = {}
         self.last_fingerprint: str | None = None
         self.last_ask = 0.0
+        # The question waiting for Home Assistant's AI task, when it writes the suggestions.
+        self.pending: dict[str, Any] | None = None
 
     # -------------------------------------------------------------- from Home Assistant
 
@@ -49,7 +53,7 @@ class Brain:
             house.states[entity_id] = str(value.get("s") if isinstance(value, dict) else value)
             if isinstance(value, dict) and value.get("a"):
                 house.attributes[entity_id] = value["a"]
-        for name in ("time_zone", "language", "quiet_start", "quiet_end", "paused"):
+        for name in ("time_zone", "language", "quiet_start", "quiet_end", "paused", "ai"):
             if name in data:
                 setattr(house, name, data[name])
 
@@ -129,12 +133,35 @@ class Brain:
         self.last_fingerprint = fingerprint
         self.last_ask = now
         system, user = suggest.prompt(self.house, self.habits, candidates, feedback, now, skip)
+        if self.house.ai == "home_assistant":
+            # Home Assistant fetches the question with the suggestion, asks its AI task and sends the answer (answer_ai).
+            self.pending = {"id": uuid.uuid4().hex, "system": system, "user": user, "candidates": candidates, "skip": skip, "at": now}
+            return None
         try:
             answer = await self.ask_ai(system, user)
         except Exception as err:  # noqa: BLE001 - Ollama may be busy or restarting
             _LOGGER.warning("Ollama did not answer: %s", err)
             return None
         self._set_current(suggest.from_ai(answer, self.house, candidates, skip, now))
+        return self.current
+
+    def question(self, now: float | None = None) -> dict[str, Any] | None:
+        """The question for Home Assistant's AI task, if one is waiting."""
+        now = now or time.time()
+        if self.pending is None or self.house.ai != "home_assistant":
+            return None
+        if now - self.pending["at"] > PENDING_FOR:
+            self.pending = None
+            return None
+        return {"id": self.pending["id"], "system": self.pending["system"], "user": self.pending["user"], "structure": suggest.structure()}
+
+    def answer_ai(self, question_id: str, answer: dict[str, Any], now: float | None = None) -> suggest.Suggestion | None:
+        """Home Assistant's AI task answered the question."""
+        pending = self.pending
+        if pending is None or pending["id"] != question_id or not isinstance(answer, dict):
+            return None
+        self.pending = None
+        self._set_current(suggest.from_ai(answer, self.house, pending["candidates"], pending["skip"], now or time.time()))
         return self.current
 
     def answer(self, suggestion_id: str, answer: str, now: float | None = None) -> bool:

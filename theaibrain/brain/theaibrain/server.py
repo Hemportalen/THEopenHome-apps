@@ -4,7 +4,9 @@
     POST /house        entities, states and settings
     POST /events       state changes: {"events": [[ts, entity_id, state], ...]}
     POST /history      the same, for the history Home Assistant sends once
-    GET  /suggestion   the one suggestion, or null
+    GET  /suggestion   the one suggestion, or null; and the question for Home Assistant's AI task
+                       when that one writes the suggestions ("ai": "home_assistant" in /house)
+    POST /answer       {"id": ..., "answer": {...}}: the AI task's answer to that question
     POST /feedback     {"id": ..., "answer": "accept" | "dismiss"}
     GET  /habits       the habits in words
 
@@ -122,6 +124,17 @@ async def _history(request: web.Request) -> web.Response:
 async def _suggestion(request: web.Request) -> web.Response:
     brain = request.app[BRAIN]
     current = await brain.think()
+    body = {"suggestion": current.as_dict() if current else None}
+    question = brain.question()
+    if question is not None:
+        body["question"] = question
+    return web.json_response(body)
+
+
+async def _answer(request: web.Request) -> web.Response:
+    """Home Assistant's AI task answered the brain's question: {"id": ..., "answer": {...}}."""
+    data = await request.json()
+    current = request.app[BRAIN].answer_ai(str(data.get("id")), data.get("answer"))
     return web.json_response({"suggestion": current.as_dict() if current else None})
 
 
@@ -310,6 +323,7 @@ def make_app(
             web.post("/history", _history),
             web.get("/suggestion", _suggestion),
             web.post("/feedback", _feedback),
+            web.post("/answer", _answer),
             web.get("/habits", _habits),
             web.delete("/memory", _forget_memory),
             web.post("/voice/enroll", _enroll),
