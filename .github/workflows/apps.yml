@@ -21,6 +21,31 @@ jobs:
         with:
           path: ./${{ matrix.app }}
 
+  colab:
+    # The Colab notebook and its script: they run in Google's cloud, so only what can be checked here.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: The notebook is valid and points at the script
+        run: |
+          python -c "import json; nb = json.load(open('theaibrain/colab/train_wake_word.ipynb')); assert any('colab_train.py' in ''.join(c['source']) for c in nb['cells'])"
+      - name: The script's own parts
+        run: |
+          cd theaibrain/colab
+          python - <<'PY'
+          import base64, json
+          import colab_train as c
+          code = base64.urlsafe_b64encode(json.dumps({"url": "https://hus.example.com/", "ticket": "t", "word": "hej_huset"}).encode()).decode().rstrip("=")
+          ha = c.HomeAssistant(code)
+          assert (ha.url, ha.ticket, ha.word) == ("https://hus.example.com", "t", "hej_huset")
+          chosen = c.choose_cutoff("AUC 0.1\nCutoff 0.50: frr=0.0100; faph=3.000\nCutoff 0.90: frr=0.0300; faph=0.400\nCutoff 0.95: frr=0.0500; faph=0.100\n")
+          assert chosen == {"probability_cutoff": 0.9, "recall": 0.97, "false_accepts_per_hour": 0.4}, chosen
+          print("ok")
+          PY
+
   theaibrain:
     # Builds the app as Home Assistant would, starts it and asks it how it is.
     runs-on: ubuntu-latest

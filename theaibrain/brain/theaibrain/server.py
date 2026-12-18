@@ -26,6 +26,13 @@
     GET  /wakeword/optimize?word=    how far it has come: state, progress, seconds left, version
     GET  /wakeword/model?word=&file=json|tflite    the version in use
 
+    Training in Google Colab (when there is no training command). Home Assistant
+    passes these on from the notebook, with the ticket from /wakeword/optimize:
+    GET  /wakeword/colab/package?word=&ticket=     the recordings, as a zip
+    POST /wakeword/colab/progress?word=&ticket=    {"progress": 0..1, "remaining": seconds}
+    POST /wakeword/colab/result?word=&ticket=      a zip: <word>.tflite, <word>.json, result.json
+    POST /wakeword/colab/failed?word=&ticket=      {"error": ...}
+
 Every request carries "Authorization: Bearer <token>".
 """
 
@@ -214,6 +221,33 @@ async def _optimize(request: web.Request) -> web.Response:
         raise web.HTTPServiceUnavailable(text=str(err)) from err
 
 
+async def _colab(request: web.Request) -> web.Response:
+    optimizer = request.app[OPTIMIZER]
+    word = request.query.get("word", DEFAULT_WORD)
+    ticket = request.query.get("ticket", "")
+    step = request.match_info["step"]
+    try:
+        if step == "package" and request.method == "GET":
+            body = await asyncio.to_thread(optimizer.package, word, ticket)
+            return web.Response(body=body, content_type="application/zip")
+        if step == "progress" and request.method == "POST":
+            data = await request.json()
+            optimizer.colab_progress(word, ticket, float(data.get("progress") or 0), data.get("remaining"))
+            return web.json_response({"ok": True})
+        if step == "failed" and request.method == "POST":
+            data = await request.json()
+            optimizer.colab_failed(word, ticket, str(data.get("error") or "failed"))
+            return web.json_response({"ok": True})
+        if step == "result" and request.method == "POST":
+            status = await asyncio.to_thread(optimizer.colab_result, word, ticket, await request.read())
+            return web.json_response(status)
+    except PermissionError as err:
+        raise web.HTTPForbidden(text="ticket") from err
+    except (ValueError, TypeError) as err:
+        raise web.HTTPBadRequest(text=str(err)) from err
+    raise web.HTTPNotFound()
+
+
 async def _model(request: web.Request) -> web.Response:
     path = request.app[OPTIMIZER].model_file(request.query.get("word", DEFAULT_WORD), request.query.get("file", "json"))
     if path is None:
@@ -273,6 +307,8 @@ def make_app(
             web.post("/wakeword/optimize", _optimize),
             web.get("/wakeword/optimize", _optimize),
             web.get("/wakeword/model", _model),
+            web.get("/wakeword/colab/{step}", _colab),
+            web.post("/wakeword/colab/{step}", _colab),
         ]
     )
 
