@@ -33,7 +33,10 @@
     POST /wakeword/colab/result?word=&ticket=      a zip: <word>.tflite, <word>.json, result.json
     POST /wakeword/colab/failed?word=&ticket=      {"error": ...}
 
-Every request carries "Authorization: Bearer <token>".
+    POST /pair                       the token, once, for the Home Assistant that found the brain
+                                     on the network (discovery.py); needs no token
+
+Every other request carries "Authorization: Bearer <token>".
 """
 
 from __future__ import annotations
@@ -49,6 +52,7 @@ from zoneinfo import ZoneInfo
 from aiohttp import ClientSession, ClientTimeout, web
 
 from . import __version__
+from .discovery import Pairing, advertise
 from .engine import Brain
 from .store import Store
 from .suggest import ollama_request, parse_ollama
@@ -61,17 +65,31 @@ BRAIN = web.AppKey("brain", Brain)
 VOICES = web.AppKey("voices", Voices)
 WAKEWORD = web.AppKey("wakeword", WakeWordSamples)
 OPTIMIZER = web.AppKey("optimizer", Optimizer)
+PAIRING = web.AppKey("pairing", Pairing)
 DEFAULT_WORD = "hej_huset"
 HABITS_AT = (3, 30)  # count the habits every night at 03:30
 
 
 @web.middleware
 async def _auth(request: web.Request, handler):
+    if request.path == "/pair" and request.method == "POST":
+        return await handler(request)
     token = request.app["token"]
     given = request.headers.get("Authorization", "").removeprefix("Bearer ").strip()
     if not token or not hmac.compare_digest(given, token):
         raise web.HTTPUnauthorized()
+    pairing = request.app.get(PAIRING)
+    if pairing is not None and not pairing.paired:
+        pairing.close()  # entered by hand: the token is already in use
     return await handler(request)
+
+
+async def _pair(request: web.Request) -> web.Response:
+    pairing = request.app.get(PAIRING)
+    token = pairing.take() if pairing is not None else None
+    if token is None:
+        raise web.HTTPForbidden(text="pairing_closed")
+    return web.json_response({"token": token})
 
 
 async def _health(request: web.Request) -> web.Response:
@@ -286,6 +304,7 @@ def make_app(
     app.add_routes(
         [
             web.get("/health", _health),
+            web.post("/pair", _pair),
             web.post("/house", _house),
             web.post("/events", _events),
             web.post("/history", _history),
@@ -349,5 +368,17 @@ def ollama(url: str, model: str):
 
 
 def run(db: str, token: str, ollama_url: str, model: str, host: str, port: int) -> None:
-    brain = Brain(Store(db), ollama(ollama_url, model))
-    web.run_app(make_app(brain, token), host=host, port=port)
+    store = Store(db)
+    brain = Brain(store, ollama(ollama_url, model))
+    app = make_app(brain, token)
+    # On a computer, the brain announces itself so THEsmartHome finds it (the app in Home Assistant uses Supervisor instead).
+    app[PAIRING] = Pairing(store, token)
+
+    async def announced(app: web.Application):
+        zc = await advertise(port, __version__)
+        yield
+        if zc is not None:
+            await zc.async_close()
+
+    app.cleanup_ctx.append(announced)
+    web.run_app(app, host=host, port=port)
