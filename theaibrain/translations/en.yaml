@@ -1,0 +1,15 @@
+configuration:
+  ai_task_entity:
+    name: AI task
+    description: The AI task entity that writes the suggestions, for example ai_task.openai_ai_task. Empty uses the one chosen under Settings → System → General → AI suggestions.
+  voice_id:
+    name: Recognise who is speaking
+    description: The voice model runs in the app, on the processor. Turn it off on a slow machine such as a Raspberry Pi 4.
+  ollama_url:
+    name: Ollama (optional)
+    description: Use Ollama on another computer instead of the cloud AI, for example http://192.168.1.20:11434. Then nothing leaves the house.
+  ollama_model:
+    name: Ollama model
+    description: Only used with Ollama.
+network:
+  8765/tcp: Only needed if something outside Home Assistant talks to the brain.

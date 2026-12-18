@@ -1,0 +1,15 @@
+configuration:
+  ai_task_entity:
+    name: AI-uppgift
+    description: AI-uppgiftsentiteten som skriver förslagen, till exempel ai_task.openai_ai_task. Tomt använder den som är vald under Inställningar → System → Allmänt → AI-förslag.
+  voice_id:
+    name: Känn igen vem som pratar
+    description: Röstmodellen körs i appen, på processorn. Stäng av den på en långsam dator som en Raspberry Pi 4.
+  ollama_url:
+    name: Ollama (valfritt)
+    description: Använd Ollama på en annan dator i stället för moln-AI:n, till exempel http://192.168.1.20:11434. Då lämnar ingenting huset.
+  ollama_model:
+    name: Ollama-modell
+    description: Används bara med Ollama.
+network:
+  8765/tcp: Behövs bara om något utanför Home Assistant pratar med hjärnan.
