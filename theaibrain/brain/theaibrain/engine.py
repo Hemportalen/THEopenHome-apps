@@ -48,7 +48,13 @@ class Brain:
         """The entities, their states and the settings, sent by Home Assistant."""
         house = self.house
         if "entities" in data:
+            before = set(house.entities)
             house.entities = {e["entity_id"]: Entity.from_dict(e) for e in data["entities"]}
+            # Habits are only counted for entities the brain knows. After a start (or a new device)
+            # Home Assistant may send them later than the nightly count, so they are counted again below.
+            recount = set(house.entities) != before and self.store.first_event() is not None
+        else:
+            recount = False
         for entity_id, value in (data.get("states") or {}).items():
             house.states[entity_id] = str(value.get("s") if isinstance(value, dict) else value)
             if isinstance(value, dict) and value.get("a"):
@@ -56,6 +62,11 @@ class Brain:
         for name in ("time_zone", "language", "quiet_start", "quiet_end", "paused", "ai"):
             if name in data:
                 setattr(house, name, data[name])
+        if recount:
+            self.count_habits()
+            # What was asked before was asked about another house: look again at once.
+            self.last_ask = 0.0
+            self.last_fingerprint = None
 
     def add_events(self, events: list[list[Any]], now: float | None = None) -> None:
         """State changes: [ts, entity_id, state]. Withdraws the suggestion once it has been done."""

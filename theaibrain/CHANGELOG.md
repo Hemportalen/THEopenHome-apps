@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.6.2
+
+- The habits are kept when the brain or Home Assistant restarts, new devices reach the brain within seconds instead of within an hour, and the brain looks for suggestions again at once when the house changes.
+
 ## 0.6.1
 
 - The brain can also leave the writing of a suggestion to THEsmartHome, which asks the AI task chosen under Configure › Assistant. The brain still decides and checks what may be suggested. Voices and the wake word are unchanged.
