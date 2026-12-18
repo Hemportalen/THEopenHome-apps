@@ -1,0 +1,27 @@
+name: THEaiBrain
+version: "0.5.0"
+slug: theaibrain
+description: THEsmartHome's AI brain. Learns the household's habits and suggests what the house could do, with your cloud AI doing the heavy work.
+url: https://github.com/Hemportalen/THEsmartHome/tree/main/THEaiBrain
+arch:
+  - aarch64
+  - amd64
+startup: services
+boot: auto
+init: false
+homeassistant_api: true
+discovery:
+  - thesmarthome
+watchdog: tcp://[HOST]:[PORT:8765]
+ports:
+  8765/tcp: null
+ports_description:
+  8765/tcp: Only needed if something outside Home Assistant talks to the brain
+options:
+  voice_id: true
+  ollama_model: qwen3:14b
+schema:
+  ai_task_entity: str?
+  voice_id: bool
+  ollama_url: str?
+  ollama_model: str
