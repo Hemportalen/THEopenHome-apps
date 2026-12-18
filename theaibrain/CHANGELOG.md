@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.6.1
+
+- The brain can also leave the writing of a suggestion to THEsmartHome, which asks the AI task chosen under Configure › Assistant. The brain still decides and checks what may be suggested. Voices and the wake word are unchanged.
+
 ## 0.6.0
 
 - The wake word can be trained in Google Colab, for free on Google's graphics cards. Optimera väckningsordet shows a notification in Home Assistant with a link and a code; press Run all in Colab and the new version comes back by itself. It is used only if it is better. Needs Home Assistant Cloud or an external URL.

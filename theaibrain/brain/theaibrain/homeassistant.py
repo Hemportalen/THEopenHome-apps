@@ -21,28 +21,12 @@ from typing import Any
 
 from aiohttp import ClientError, ClientSession, ClientTimeout
 
-from .suggest import SCHEMA
+from .suggest import structure
 
 _LOGGER = logging.getLogger(__name__)
 SUPERVISOR = "http://supervisor"
 CORE_API = f"{SUPERVISOR}/core/api"
 DISCOVERY_SERVICE = "thesmarthome"  # the integration's domain: Home Assistant offers the brain to it
-
-
-def structure(schema: dict[str, Any] = SCHEMA) -> dict[str, Any]:
-    """The suggestion's JSON schema as an AI task structure (fields with selectors)."""
-    required = set(schema.get("required", []))
-    fields: dict[str, Any] = {}
-    for name, spec in schema["properties"].items():
-        kind = spec.get("type")
-        if kind == "boolean":
-            selector: dict[str, Any] = {"boolean": {}}
-        elif kind == "array":
-            selector = {"text": {"multiple": True}}
-        else:
-            selector = {"text": {}}
-        fields[name] = {"description": name, "required": name in required, "selector": selector}
-    return fields
 
 
 def ai_task_request(system: str, user: str, entity_id: str | None = None) -> dict[str, Any]:
